@@ -1,0 +1,2060 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VibePad Studio V2.1 — 网页版简化库乐队 (网格编辑 + 8小节多段落)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-app: #101116;
+      --bg-bar: #161821;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg-app);
+      color: #f3f4f6;
+      overflow: hidden;
+    }
+
+    .lcd-display {
+      background: linear-gradient(180deg, #0b0d12 0%, #121722 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Timeline Grid: 4 bars (25%), 16 beats (6.25%), 64 sixteenth steps (1.5625%) */
+    .timeline-grid {
+      position: relative;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.15) 1px, transparent 1px),
+        linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+        linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+      background-size: 25% 100%, 6.25% 100%, 1.5625% 100%;
+    }
+
+    .track-row {
+      border-bottom: 1px solid var(--border-subtle);
+      transition: flex-grow 0.18s ease, background-color 0.12s ease;
+    }
+
+    .track-row.is-selected {
+      background-color: rgba(255, 255, 255, 0.032);
+    }
+
+    .lane-guide {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+      pointer-events: none;
+    }
+
+    .note-block {
+      position: absolute;
+      border-radius: 4px;
+      cursor: grab;
+      transition: filter 0.08s ease;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .note-block:active {
+      cursor: grabbing;
+    }
+
+    .note-block:hover {
+      filter: brightness(1.22);
+      outline: 1px solid rgba(255, 255, 255, 0.85);
+      z-index: 12;
+    }
+
+    .note-resize-handle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 7px;
+      cursor: ew-resize;
+      background: rgba(255, 255, 255, 0.18);
+      opacity: 0;
+      transition: opacity 0.1s ease;
+    }
+
+    .note-block:hover .note-resize-handle {
+      opacity: 1;
+    }
+
+    .hover-ghost {
+      position: absolute;
+      border-radius: 3px;
+      pointer-events: none;
+      border: 1px dashed rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.08);
+      z-index: 5;
+      display: none;
+    }
+
+    /* MIDI Piano Keycap */
+    .midi-key {
+      position: relative;
+      background: linear-gradient(180deg, #252836 0%, #191b25 100%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-bottom: 4px solid rgba(0, 0, 0, 0.55);
+      transition: transform 0.05s ease, background 0.08s ease, box-shadow 0.08s ease, border-color 0.08s ease;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .midi-key:hover {
+      background: linear-gradient(180deg, #2d3142 0%, #1f222e 100%);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .midi-key.is-pressed {
+      transform: translateY(3px);
+      border-bottom-width: 1px;
+      border-color: var(--track-color, #a855f7);
+      background: linear-gradient(180deg, var(--track-soft, rgba(168, 85, 247, 0.35)) 0%, #1a1c27 100%);
+      box-shadow: 0 0 22px var(--track-glow, rgba(168, 85, 247, 0.45)), inset 0 0 12px var(--track-soft, rgba(168, 85, 247, 0.25));
+    }
+
+    /* Drum Pad */
+    .drum-pad {
+      position: relative;
+      background: linear-gradient(160deg, #262938 0%, #181a24 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 4px solid rgba(0, 0, 0, 0.55);
+      transition: transform 0.05s ease, box-shadow 0.08s ease, border-color 0.08s ease;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .drum-pad.is-pressed {
+      transform: scale(0.97) translateY(2px);
+      border-bottom-width: 1px;
+      border-color: #f59e0b;
+      background: linear-gradient(160deg, rgba(245, 158, 11, 0.34) 0%, #1c1a16 100%);
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.48);
+    }
+
+    input[type="range"].track-vol {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.12);
+      height: 4px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"].track-vol::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #e5e7eb;
+      cursor: pointer;
+    }
+
+    @keyframes recPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .is-recording-pulse {
+      animation: recPulse 0.9s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col select-none">
+
+  <!-- ==================== 1. TOP TRANSPORT BAR ==================== -->
+  <header class="h-14 shrink-0 bg-[#161821] border-b border-white/10 px-3 sm:px-4 flex items-center justify-between gap-2 overflow-x-auto">
+    <!-- Left: Brand & Style Selector -->
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-500 to-amber-500 flex items-center justify-center font-extrabold text-xs text-black shadow">
+        VP
+      </div>
+      <div class="hidden xl:block leading-tight">
+        <div class="text-xs font-extrabold tracking-tight text-white">VibePad Studio</div>
+        <div class="text-[10px] text-gray-400">V2.1 · 网格编辑 &amp; 8小节</div>
+      </div>
+
+      <select id="styleSelect" aria-label="音色风格" class="ml-1 h-8 px-2.5 rounded-lg bg-[#202330] border border-white/12 text-xs font-semibold text-gray-100 focus:outline-none focus:border-purple-400 cursor-pointer">
+        <option value="rnb">Chill R&amp;B (F 小调)</option>
+        <option value="trap">Dark Trap / 808 (C 小调)</option>
+        <option value="boombap">Boom Bap 爵士 (D 小调)</option>
+        <option value="lofi">Lo-Fi Neo-Soul (Eb 大调)</option>
+      </select>
+    </div>
+
+    <!-- Center: Transport Buttons + LCD Readout -->
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/10">
+        <button id="rewindBtn" type="button" title="回到开头 (Home)" class="w-8 h-8 rounded-lg hover:bg-white/10 text-gray-300 hover:text-white flex items-center justify-center transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button id="playBtn" type="button" title="播放 / 暂停 (Space)" class="w-9 h-8 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 flex items-center justify-center transition cursor-pointer">
+          <svg id="playIcon" class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="stopIcon" class="w-3.5 h-3.5 fill-current hidden" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+        </button>
+        <button id="recBtn" type="button" title="循环叠录 (R)" class="w-9 h-8 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/35 flex items-center justify-center transition cursor-pointer">
+          <span id="recDot" class="w-3 h-3 rounded-full bg-red-500"></span>
+        </button>
+      </div>
+
+      <!-- LCD Status Box -->
+      <div class="lcd-display h-10 px-3 rounded-xl flex items-center gap-2.5 text-xs font-mono">
+        <div class="flex flex-col items-center leading-none min-w-[34px]">
+          <span class="text-[9px] text-gray-500 uppercase">BAR</span>
+          <span id="barReadout" class="text-sm font-bold text-cyan-300 tabular-nums mt-0.5">1.1</span>
+        </div>
+        <div class="w-px h-6 bg-white/10"></div>
+        <div class="flex items-center gap-1">
+          <button id="bpmDownBtn" type="button" class="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-gray-200 flex items-center justify-center text-xs cursor-pointer">-</button>
+          <div class="flex flex-col items-center leading-none min-w-[34px]">
+            <span class="text-[9px] text-gray-500">BPM</span>
+            <span id="bpmReadout" class="text-sm font-bold text-amber-300 tabular-nums mt-0.5">82</span>
+          </div>
+          <button id="bpmUpBtn" type="button" class="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-gray-200 flex items-center justify-center text-xs cursor-pointer">+</button>
+        </div>
+        <div class="hidden sm:block w-px h-6 bg-white/10"></div>
+        <div class="hidden sm:flex items-center gap-1">
+          <button id="metroBtn" type="button" title="节拍器开关 (M)" class="px-2 py-1 rounded text-[11px] font-sans font-semibold border border-white/10 bg-white/5 text-gray-400 hover:text-white transition cursor-pointer">
+            节拍器
+          </button>
+          <button id="quantizeBtn" type="button" title="录下音符自动对齐到 1/16 拍 (Q)" class="px-2 py-1 rounded text-[11px] font-sans font-semibold border border-cyan-400/50 bg-cyan-500/20 text-cyan-200 transition cursor-pointer">
+            对齐:开
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Starter Beat & WAV Export -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="demoBtn" type="button" class="h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-gray-200 transition cursor-pointer">
+        填入 A/B 示例
+      </button>
+      <button id="clearAllBtn" type="button" class="hidden md:inline-flex items-center h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-red-500/20 border border-white/10 text-xs font-medium text-gray-400 hover:text-red-200 transition cursor-pointer">
+        清空当前段
+      </button>
+      <button id="exportBtn" type="button" class="h-8 px-3 rounded-lg bg-purple-500 hover:bg-purple-400 text-xs font-bold text-black flex items-center gap-1.5 shadow transition cursor-pointer">
+        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18v12.17l3.59-3.58L17 12l-5 5-5-5 1.41-1.41L11 14.17V2h2z"/></svg>
+        <span>导出 WAV</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 1.5 ARRANGEMENT & EDIT TOOL SUB-BAR ==================== -->
+  <div class="h-9 shrink-0 bg-[#13151e] border-b border-white/10 px-3 sm:px-4 flex items-center justify-between gap-2 overflow-x-auto">
+    <!-- Left: Section Switcher (A / B / A+B 8-Bar Chain) -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span class="text-[11px] text-gray-500 font-medium mr-0.5">段落编排</span>
+      <div class="flex items-center bg-black/35 p-0.5 rounded-lg border border-white/10 text-[11px]" id="sectionTabs">
+        <button type="button" data-section="A" class="sec-btn px-2.5 py-0.5 rounded-md font-semibold transition cursor-pointer bg-purple-500 text-black">
+          A段 · 主歌 (1–4)
+        </button>
+        <button type="button" data-section="B" class="sec-btn px-2.5 py-0.5 rounded-md font-semibold transition cursor-pointer text-gray-400 hover:text-white">
+          B段 · 副歌 (5–8)
+        </button>
+      </div>
+
+      <button id="chainBtn" type="button" title="串联播放 A段 + B段 共 8 小节" class="h-6 px-2.5 rounded-md text-[11px] font-semibold border border-white/10 bg-white/5 text-gray-300 hover:text-white transition cursor-pointer flex items-center gap-1">
+        <span id="chainDot" class="w-1.5 h-1.5 rounded-full bg-gray-500"></span>
+        <span>A+B 8小节串联</span>
+      </button>
+
+      <button id="copySectionBtn" type="button" title="把 A 段全部音轨复制到 B 段，方便接着改副歌" class="h-6 px-2 rounded-md text-[11px] text-gray-400 hover:text-white bg-white/[0.04] hover:bg-white/10 border border-white/10 transition cursor-pointer">
+        复制 A → B
+      </button>
+    </div>
+
+    <!-- Right: Mouse Editing Tools (Draw / Erase) -->
+    <div class="flex items-center gap-2 shrink-0 text-[11px]">
+      <span class="hidden lg:inline text-gray-500">网格编辑：点空格画音符 · 拖右边改时长 · 拖块移动 · 右键/双击删除</span>
+      <div class="flex items-center bg-black/35 p-0.5 rounded-lg border border-white/10" id="toolButtons">
+        <button type="button" data-tool="draw" class="tool-btn px-2.5 py-0.5 rounded-md font-semibold bg-white/15 text-white cursor-pointer">
+          画笔
+        </button>
+        <button type="button" data-tool="erase" class="tool-btn px-2.5 py-0.5 rounded-md font-semibold text-gray-400 hover:text-white cursor-pointer">
+          橡皮擦
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. UPPER WORKSPACE: 4-TRACK TIMELINE ==================== -->
+  <main class="flex-1 min-h-0 flex flex-col bg-[#11131a]">
+    <!-- Ruler Header -->
+    <div class="h-7 shrink-0 flex border-b border-white/10 bg-[#151722]">
+      <div class="w-48 sm:w-60 shrink-0 border-r border-white/10 px-3 flex items-center justify-between text-[11px] text-gray-400">
+        <span class="font-semibold">4 轨音轨 (选中自动展开)</span>
+        <span class="text-[10px] text-gray-500">Tab</span>
+      </div>
+      <!-- 4-Bar Ruler (numbers shift to 5-8 when viewing Section B!) -->
+      <div id="timelineRuler" class="flex-1 relative grid grid-cols-4 text-[10px] font-mono text-gray-400 cursor-pointer" title="点击标尺可跳转到对应位置">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+
+    <!-- 4 Track Rows Container -->
+    <div class="flex-1 min-h-0 relative flex flex-col" id="tracksContainer">
+      <!-- Track rows rendered dynamically by JS -->
+
+      <!-- Global Playhead Overlay -->
+      <div class="pointer-events-none absolute inset-y-0 left-48 sm:left-60 right-0 overflow-hidden z-20">
+        <div id="playhead" class="absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.9)]" style="left: 0%;">
+          <div class="w-2.5 h-2.5 -ml-[4px] bg-cyan-400 rotate-45 -mt-1"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 3. LOWER DOCK: COMPUTER KEYBOARD -> MIDI CONTROLLER ==================== -->
+  <section id="controllerDock" class="h-[220px] sm:h-[240px] shrink-0 bg-[#141620] border-t border-white/15 flex flex-col">
+    <!-- Controller Toolbar -->
+    <div class="h-9 shrink-0 px-3 sm:px-4 border-b border-white/10 flex items-center justify-between gap-2 bg-[#181b27]">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="dockTrackDot" class="w-2.5 h-2.5 rounded-full shrink-0 bg-purple-500"></span>
+        <span id="dockTitle" class="text-xs sm:text-sm font-bold text-white truncate">和弦 Keys</span>
+        <span id="dockHint" class="hidden sm:inline-block text-[11px] text-gray-400 truncate">按电脑键盘 A–K 实时弹奏 · 也可直接在上方网格点画音符</span>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="octaveGroup" class="flex items-center gap-1 bg-black/30 px-1.5 py-0.5 rounded-lg border border-white/10 text-[11px]">
+          <span class="text-gray-400 mr-0.5">八度</span>
+          <button id="octDownBtn" type="button" class="w-5 h-5 rounded hover:bg-white/10 text-gray-200 cursor-pointer">-</button>
+          <span id="octReadout" class="w-5 text-center font-mono font-bold text-white">0</span>
+          <button id="octUpBtn" type="button" class="w-5 h-5 rounded hover:bg-white/10 text-gray-200 cursor-pointer">+</button>
+        </div>
+
+        <div class="flex items-center gap-1 bg-black/30 p-0.5 rounded-lg border border-white/10 text-[11px]" id="velButtons">
+          <button type="button" data-vel="0.6" class="vel-btn px-2 py-0.5 rounded text-gray-400 hover:text-white cursor-pointer">轻</button>
+          <button type="button" data-vel="0.88" class="vel-btn px-2 py-0.5 rounded bg-white/15 text-white font-semibold cursor-pointer">中</button>
+          <button type="button" data-vel="1.0" class="vel-btn px-2 py-0.5 rounded text-gray-400 hover:text-white cursor-pointer">重</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controller Keys / Pads Area -->
+    <div id="controllerSurface" class="flex-1 min-h-0 p-2 sm:p-3 flex items-stretch gap-2">
+      <!-- Rendered dynamically by JS -->
+    </div>
+
+    <!-- Bottom Micro-Status Bar -->
+    <div class="h-6 shrink-0 px-3 sm:px-4 bg-[#0f1016] border-t border-white/5 flex items-center justify-between text-[10px] text-gray-500">
+      <span>快捷键：Space 播放 · R 循环叠录 · Tab 切音轨 · Q 节拍对齐 · M 节拍器 · B 切换画笔/橡皮擦</span>
+      <span id="noteCountReadout" class="font-mono text-gray-400">A: 0 · B: 0 音符</span>
+    </div>
+  </section>
+
+  <!-- ==================== 4. WAV EXPORT MODAL ==================== -->
+  <div id="exportModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#181b26] border border-white/15 p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">导出伴奏 (.WAV)</h3>
+          <p id="exportSub" class="text-xs text-gray-400 mt-0.5">已渲染完成</p>
+        </div>
+        <button id="closeModalBtn" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-gray-300 flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+
+      <audio id="exportAudio" controls class="w-full h-10"></audio>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="closeModalBtn2" type="button" class="h-9 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 cursor-pointer">返回编辑</button>
+        <a id="exportDownloadLink" href="#" download="vibepad-studio-v2.wav" class="h-9 px-4 rounded-xl bg-purple-500 hover:bg-purple-400 text-xs font-bold text-black flex items-center gap-1.5">
+          下载 .WAV 文件
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-gray-900/95 border border-white/15 text-xs font-medium text-white shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+    提示
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. CONSTANTS & MUSICAL STYLES
+      // ============================================================
+      const STEPS_PER_SECTION = 64; // 4 bars per section
+
+      const TRACKS = [
+        { id: 'drums',  name: '鼓组 Drums',   sub: 'A–H 打击垫 / 点格画鼓', color: '#f59e0b', soft: 'rgba(245, 158, 11, 0.28)', glow: 'rgba(245, 158, 11, 0.48)' },
+        { id: 'bass',   name: '808 / 贝斯',   sub: 'A–K 音阶低音',          color: '#f43f5e', soft: 'rgba(244, 63, 94, 0.28)',  glow: 'rgba(244, 63, 94, 0.48)' },
+        { id: 'chords', name: '和弦 Keys',    sub: 'A–K 智能和弦',          color: '#a855f7', soft: 'rgba(168, 85, 247, 0.28)', glow: 'rgba(168, 85, 247, 0.48)' },
+        { id: 'lead',   name: '旋律 Lead',    sub: 'A–K 音阶独奏',          color: '#10b981', soft: 'rgba(16, 185, 129, 0.28)', glow: 'rgba(16, 185, 129, 0.48)' }
+      ];
+
+      const DRUM_PADS = [
+        { key: 'A', alt: 'Z', name: '底鼓', sub: 'Kick' },
+        { key: 'S', alt: 'X', name: '军鼓', sub: 'Snare' },
+        { key: 'D', alt: 'C', name: '拍手', sub: 'Clap' },
+        { key: 'F', alt: 'V', name: '闭镲', sub: 'Closed Hat' },
+        { key: 'G', alt: 'B', name: '开镲', sub: 'Open Hat' },
+        { key: 'H', alt: 'N', name: '边击', sub: 'Rim / Perc' }
+      ];
+
+      const KEY_LABELS = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K'];
+
+      const STYLES = {
+        rnb: {
+          name: 'Chill R&B',
+          defaultBpm: 82,
+          tone: 'rhodes',
+          scaleNames: ['F', 'G', 'Ab', 'Bb', 'C', 'Db', 'Eb', 'F↑'],
+          bassMidi:   [41, 43, 44, 46, 48, 49, 51, 53],
+          leadMidi:   [65, 67, 68, 70, 72, 73, 75, 77],
+          chords: [
+            { tag: 'Fm9',    notes: [53, 60, 63, 67, 70] },
+            { tag: 'Gm7b5',  notes: [55, 58, 61, 65, 68] },
+            { tag: 'Abmaj9', notes: [56, 60, 63, 67, 70] },
+            { tag: 'Bbm9',   notes: [58, 61, 65, 68, 72] },
+            { tag: 'Cm7',    notes: [60, 63, 67, 70, 74] },
+            { tag: 'Dbmaj7', notes: [61, 65, 68, 72, 75] },
+            { tag: 'Eb6/9',  notes: [63, 67, 70, 72, 74] },
+            { tag: 'C7alt',  notes: [60, 64, 68, 70, 75] }
+          ]
+        },
+        trap: {
+          name: 'Dark Trap / 808',
+          defaultBpm: 136,
+          tone: 'darkpad',
+          scaleNames: ['C', 'D', 'Eb', 'F', 'G', 'Ab', 'Bb', 'C↑'],
+          bassMidi:   [36, 38, 39, 41, 43, 44, 46, 48],
+          leadMidi:   [60, 62, 63, 65, 67, 68, 70, 72],
+          chords: [
+            { tag: 'Cm',     notes: [48, 55, 60, 63, 67] },
+            { tag: 'Dm7b5',  notes: [50, 56, 60, 62, 65] },
+            { tag: 'Ebadd9', notes: [51, 58, 63, 65, 67] },
+            { tag: 'Fm7',    notes: [53, 60, 63, 65, 68] },
+            { tag: 'Gm7',    notes: [55, 58, 62, 65, 67] },
+            { tag: 'Abmaj7', notes: [56, 60, 63, 67, 70] },
+            { tag: 'Bb6',    notes: [58, 62, 65, 67, 70] },
+            { tag: 'G7#5',   notes: [55, 59, 63, 65, 70] }
+          ]
+        },
+        boombap: {
+          name: 'Boom Bap',
+          defaultBpm: 90,
+          tone: 'jazzchop',
+          scaleNames: ['D', 'E', 'F', 'G', 'A', 'Bb', 'C', 'D↑'],
+          bassMidi:   [38, 40, 41, 43, 45, 46, 48, 50],
+          leadMidi:   [62, 64, 65, 67, 69, 70, 72, 74],
+          chords: [
+            { tag: 'Dm9',    notes: [50, 57, 60, 64, 65] },
+            { tag: 'Em7b5',  notes: [52, 55, 58, 62, 64] },
+            { tag: 'Fmaj9',  notes: [53, 57, 60, 64, 67] },
+            { tag: 'G13',    notes: [55, 59, 64, 65, 69] },
+            { tag: 'Am7',    notes: [57, 60, 64, 67, 71] },
+            { tag: 'Bbmaj9', notes: [58, 62, 65, 69, 72] },
+            { tag: 'Cmaj9',  notes: [60, 64, 67, 71, 74] },
+            { tag: 'A7b9',   notes: [57, 61, 64, 67, 70] }
+          ]
+        },
+        lofi: {
+          name: 'Lo-Fi Neo-Soul',
+          defaultBpm: 76,
+          tone: 'lofi',
+          scaleNames: ['Eb', 'F', 'G', 'Ab', 'Bb', 'C', 'D', 'Eb↑'],
+          bassMidi:   [39, 41, 43, 44, 46, 48, 50, 51],
+          leadMidi:   [63, 65, 67, 68, 70, 72, 74, 75],
+          chords: [
+            { tag: 'Ebmaj9', notes: [51, 58, 62, 65, 67] },
+            { tag: 'Fm9',    notes: [53, 60, 63, 67, 68] },
+            { tag: 'Gm7',    notes: [55, 58, 62, 65, 67] },
+            { tag: 'Abmaj9', notes: [56, 60, 63, 67, 70] },
+            { tag: 'Bb13',   notes: [58, 62, 65, 68, 72] },
+            { tag: 'Cm9',    notes: [60, 63, 67, 70, 74] },
+            { tag: 'Dm7b5',  notes: [62, 65, 68, 72, 74] },
+            { tag: 'Eb6/9',  notes: [63, 67, 70, 72, 74] }
+          ]
+        }
+      };
+
+      // ============================================================
+      // 2. STATE (Multi-Section A / B + Chain 8-Bar Mode + Edit Tool)
+      // ============================================================
+      let nextNoteId = 1;
+
+      const state = {
+        styleId: 'rnb',
+        bpm: 82,
+        selectedTrack: 'chords',
+        activeSection: 'A',     // 'A' | 'B' (currently displayed & edited section)
+        chainMode: false,       // true = plays A (bars 1-4) -> B (bars 5-8) seamlessly
+        editTool: 'draw',       // 'draw' | 'erase'
+        isPlaying: false,
+        isRecording: false,
+        metronome: false,
+        quantize: true,
+        velocity: 0.88,
+        octaveShift: 0,
+        trackSettings: {
+          drums:  { muted: false, solo: false, volume: 0.92 },
+          bass:   { muted: false, solo: false, volume: 0.88 },
+          chords: { muted: false, solo: false, volume: 0.85 },
+          lead:   { muted: false, solo: false, volume: 0.82 }
+        },
+        sections: {
+          A: [],
+          B: []
+        },
+        undoStacks: {
+          A: { drums: [], bass: [], chords: [], lead: [] },
+          B: { drums: [], bass: [], chords: [], lead: [] }
+        },
+        lastExportUrl: null
+      };
+
+      function getCurrentNotes() {
+        return state.sections[state.activeSection];
+      }
+
+      function setCurrentNotes(arr) {
+        state.sections[state.activeSection] = arr;
+      }
+
+      function getLoopTotalSteps() {
+        return state.chainMode ? STEPS_PER_SECTION * 2 : STEPS_PER_SECTION;
+      }
+
+      // ============================================================
+      // 3. WEB AUDIO ENGINE
+      // ============================================================
+      let audioCtx = null;
+      let masterGain = null;
+      let compressor = null;
+      let liveNoiseBuffer = null;
+
+      let loopStartAudioTime = 0;
+      let pausedStep = 0; // 0..63 in single section mode, 0..127 in chainMode
+      let lastScheduledStep = -1;
+      let schedulerTimer = null;
+      let playheadRaf = null;
+
+      const activeVoices = new Map();
+
+      function midiToFreq(m) {
+        return 440 * Math.pow(2, (m - 69) / 12);
+      }
+
+      function createNoiseBuffer(ctx) {
+        const len = Math.floor(ctx.sampleRate * 1.5);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        return buf;
+      }
+
+      function initAudio() {
+        if (audioCtx) {
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          return;
+        }
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.88;
+
+        compressor = audioCtx.createDynamicsCompressor();
+        compressor.threshold.value = -12;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 4;
+        compressor.attack.value = 0.005;
+        compressor.release.value = 0.14;
+
+        masterGain.connect(compressor);
+        compressor.connect(audioCtx.destination);
+        liveNoiseBuffer = createNoiseBuffer(audioCtx);
+      }
+
+      function isTrackAudible(trackId) {
+        const anySolo = Object.values(state.trackSettings).some((t) => t.solo);
+        const ts = state.trackSettings[trackId];
+        if (anySolo) return ts.solo && !ts.muted;
+        return !ts.muted;
+      }
+
+      function stepDurationSec(bpm) {
+        return (60 / bpm) / 4;
+      }
+
+      function playMetronomeClick(ctx, dest, time, isAccent) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isAccent ? 1200 : 840, time);
+        g.gain.setValueAtTime(isAccent ? 0.28 : 0.16, time);
+        g.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
+        osc.connect(g);
+        g.connect(dest);
+        osc.start(time);
+        osc.stop(time + 0.05);
+      }
+
+      function triggerDrum(ctx, dest, noiseBuf, time, padIdx, styleId, vel) {
+        const v = Math.max(0.1, Math.min(1, vel));
+        if (padIdx === 0) {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          const f0 = styleId === 'boombap' ? 165 : (styleId === 'trap' ? 150 : 132);
+          const f1 = styleId === 'trap' ? 37 : 44;
+          const dec = styleId === 'trap' ? 0.34 : 0.25;
+          osc.frequency.setValueAtTime(f0, time);
+          osc.frequency.exponentialRampToValueAtTime(f1, time + 0.085);
+          g.gain.setValueAtTime(0.95 * v, time);
+          g.gain.exponentialRampToValueAtTime(0.001, time + dec);
+          osc.connect(g); g.connect(dest);
+          osc.start(time); osc.stop(time + dec + 0.02);
+        } else if (padIdx === 1) {
+          const n = ctx.createBufferSource();
+          n.buffer = noiseBuf;
+          const flt = ctx.createBiquadFilter();
+          flt.type = styleId === 'lofi' ? 'bandpass' : 'highpass';
+          flt.frequency.value = styleId === 'lofi' ? 1150 : 1450;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.55 * v, time);
+          ng.gain.exponentialRampToValueAtTime(0.001, time + 0.17);
+          n.connect(flt); flt.connect(ng); ng.connect(dest);
+          n.start(time); n.stop(time + 0.19);
+
+          const b = ctx.createOscillator();
+          const bg = ctx.createGain();
+          b.type = 'triangle';
+          b.frequency.setValueAtTime(205, time);
+          b.frequency.exponentialRampToValueAtTime(95, time + 0.07);
+          bg.gain.setValueAtTime(0.42 * v, time);
+          bg.gain.exponentialRampToValueAtTime(0.001, time + 0.11);
+          b.connect(bg); bg.connect(dest);
+          b.start(time); b.stop(time + 0.12);
+        } else if (padIdx === 2) {
+          [0, 0.012, 0.024].forEach((off, idx) => {
+            const n = ctx.createBufferSource();
+            n.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = 1350;
+            bp.Q.value = 1.2;
+            const g = ctx.createGain();
+            const dur = idx === 2 ? 0.18 : 0.025;
+            g.gain.setValueAtTime(0.48 * v, time + off);
+            g.gain.exponentialRampToValueAtTime(0.001, time + off + dur);
+            n.connect(bp); bp.connect(g); g.connect(dest);
+            n.start(time + off); n.stop(time + off + dur + 0.01);
+          });
+        } else if (padIdx === 3 || padIdx === 4) {
+          const isOpen = padIdx === 4;
+          const n = ctx.createBufferSource();
+          n.buffer = noiseBuf;
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = styleId === 'lofi' ? 5600 : 7200;
+          const g = ctx.createGain();
+          const dur = isOpen ? 0.28 : 0.055;
+          g.gain.setValueAtTime((isOpen ? 0.26 : 0.24) * v, time);
+          g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+          n.connect(hp); hp.connect(g); g.connect(dest);
+          n.start(time); n.stop(time + dur + 0.02);
+        } else {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(620, time);
+          osc.frequency.exponentialRampToValueAtTime(340, time + 0.035);
+          g.gain.setValueAtTime(0.38 * v, time);
+          g.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+          osc.connect(g); g.connect(dest);
+          osc.start(time); osc.stop(time + 0.06);
+        }
+      }
+
+      function triggerBass(ctx, dest, time, midi, durSec, styleId, vel) {
+        const osc = ctx.createOscillator();
+        const sub = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+
+        const freq = midiToFreq(midi);
+        osc.type = styleId === 'trap' ? 'sine' : 'triangle';
+        sub.type = 'sine';
+        if (styleId === 'trap') {
+          osc.frequency.setValueAtTime(freq * 1.38, time);
+          osc.frequency.exponentialRampToValueAtTime(freq, time + 0.04);
+        } else {
+          osc.frequency.setValueAtTime(freq, time);
+        }
+        sub.frequency.setValueAtTime(freq, time);
+
+        flt.type = 'lowpass';
+        flt.frequency.value = styleId === 'trap' ? 280 : 380;
+
+        const peak = (styleId === 'trap' ? 0.65 : 0.5) * vel;
+        g.gain.setValueAtTime(0.001, time);
+        g.gain.linearRampToValueAtTime(peak, time + 0.015);
+
+        osc.connect(flt); sub.connect(flt); flt.connect(g); g.connect(dest);
+        osc.start(time); sub.start(time);
+
+        const releaseFn = (stopAt) => {
+          const t = Math.max(time + 0.03, stopAt);
+          try {
+            g.gain.cancelScheduledValues(t);
+            g.gain.setValueAtTime(Math.max(0.001, g.gain.value || peak * 0.6), t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+            osc.stop(t + 0.16);
+            sub.stop(t + 0.16);
+          } catch (e) {}
+        };
+
+        if (typeof durSec === 'number') {
+          releaseFn(time + Math.max(0.12, durSec));
+          return null;
+        }
+        return releaseFn;
+      }
+
+      function triggerChord(ctx, dest, time, notes, durSec, styleId, vel) {
+        const tone = STYLES[styleId].tone;
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(tone === 'darkpad' ? 1850 : 2800, time);
+        flt.frequency.exponentialRampToValueAtTime(tone === 'darkpad' ? 680 : 1050, time + 1.2);
+
+        const g = ctx.createGain();
+        const peak = (0.36 / Math.sqrt(notes.length)) * vel;
+        g.gain.setValueAtTime(0.0008, time);
+        g.gain.linearRampToValueAtTime(peak, time + (tone === 'darkpad' ? 0.05 : 0.018));
+
+        flt.connect(g);
+        g.connect(dest);
+
+        const oscs = [];
+        notes.forEach((m, i) => {
+          const t = time + i * 0.012;
+          const freq = midiToFreq(m);
+          const o1 = ctx.createOscillator();
+          const o2 = ctx.createOscillator();
+          if (tone === 'darkpad') {
+            o1.type = 'sawtooth'; o2.type = 'triangle';
+            o1.detune.value = -6; o2.detune.value = 6;
+          } else if (tone === 'lofi') {
+            o1.type = 'triangle'; o2.type = 'sine';
+            o1.detune.value = -8; o2.detune.value = 8;
+          } else {
+            o1.type = 'sine'; o2.type = 'triangle';
+            o2.detune.value = 4;
+          }
+          o1.frequency.setValueAtTime(freq, t);
+          o2.frequency.setValueAtTime(freq, t);
+          o1.connect(flt);
+          o2.connect(flt);
+          o1.start(t);
+          o2.start(t);
+          oscs.push(o1, o2);
+        });
+
+        const releaseFn = (stopAt) => {
+          const t = Math.max(time + 0.05, stopAt);
+          const rel = tone === 'jazzchop' ? 0.14 : 0.28;
+          try {
+            g.gain.cancelScheduledValues(t);
+            g.gain.setValueAtTime(Math.max(0.001, g.gain.value || peak * 0.7), t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + rel);
+            oscs.forEach((o) => o.stop(t + rel + 0.03));
+          } catch (e) {}
+        };
+
+        if (typeof durSec === 'number') {
+          releaseFn(time + Math.max(0.15, durSec));
+          return null;
+        }
+        return releaseFn;
+      }
+
+      function triggerLead(ctx, dest, time, midi, durSec, styleId, vel) {
+        const osc = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+
+        const freq = midiToFreq(midi);
+        osc.type = styleId === 'trap' ? 'sawtooth' : 'triangle';
+        osc2.type = 'sine';
+        osc.frequency.setValueAtTime(freq, time);
+        osc2.frequency.setValueAtTime(freq * 2, time);
+
+        const overGain = ctx.createGain();
+        overGain.gain.value = 0.18;
+
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(3600, time);
+        flt.frequency.exponentialRampToValueAtTime(1400, time + 0.45);
+
+        const peak = 0.34 * vel;
+        g.gain.setValueAtTime(0.001, time);
+        g.gain.linearRampToValueAtTime(peak, time + 0.012);
+
+        osc.connect(flt);
+        osc2.connect(overGain);
+        overGain.connect(flt);
+        flt.connect(g);
+        g.connect(dest);
+
+        osc.start(time);
+        osc2.start(time);
+
+        const releaseFn = (stopAt) => {
+          const t = Math.max(time + 0.04, stopAt);
+          try {
+            g.gain.cancelScheduledValues(t);
+            g.gain.setValueAtTime(Math.max(0.001, g.gain.value || peak * 0.6), t);
+            g.gain.exponentialRampToValueAtTime(0.0008, t + 0.18);
+            osc.stop(t + 0.2);
+            osc2.stop(t + 0.2);
+          } catch (e) {}
+        };
+
+        if (typeof durSec === 'number') {
+          releaseFn(time + Math.max(0.1, durSec));
+          return null;
+        }
+        return releaseFn;
+      }
+
+      function playScheduledEvent(ctx, dest, noiseBuf, ev, time, bpm, styleId) {
+        const style = STYLES[styleId];
+        const ts = state.trackSettings[ev.track];
+        const vel = (ev.velocity || 0.85) * (ts ? ts.volume : 0.85);
+        const durSec = Math.max(1, ev.durSteps || 1) * stepDurationSec(bpm);
+        const oct = (ev.octaveShift || 0) * 12;
+
+        if (ev.track === 'drums') {
+          triggerDrum(ctx, dest, noiseBuf, time, ev.keyIdx, styleId, vel);
+        } else if (ev.track === 'bass') {
+          const m = (style.bassMidi[ev.keyIdx] || 41) + oct;
+          triggerBass(ctx, dest, time, m, durSec, styleId, vel);
+        } else if (ev.track === 'chords') {
+          const ch = style.chords[ev.keyIdx] || style.chords[0];
+          triggerChord(ctx, dest, time, ch.notes.map((n) => n + oct), durSec, styleId, vel);
+        } else if (ev.track === 'lead') {
+          const m = (style.leadMidi[ev.keyIdx] || 65) + oct;
+          triggerLead(ctx, dest, time, m, durSec, styleId, vel);
+        }
+      }
+
+      function previewNoteShort(trackId, keyIdx) {
+        initAudio();
+        const ev = { track: trackId, keyIdx, durSteps: trackId === 'drums' ? 1 : 2, velocity: state.velocity, octaveShift: state.octaveShift };
+        playScheduledEvent(audioCtx, masterGain, liveNoiseBuffer, ev, audioCtx.currentTime, state.bpm, state.styleId);
+      }
+
+      // ============================================================
+      // 4. LOOP SCHEDULER (Supports 4-Bar Single & 8-Bar A+B Chain)
+      // ============================================================
+      function getCurrentGlobalStep() {
+        const total = getLoopTotalSteps();
+        if (!state.isPlaying || !audioCtx) return pausedStep % total;
+        const sDur = stepDurationSec(state.bpm);
+        const elapsed = Math.max(0, audioCtx.currentTime - loopStartAudioTime);
+        return (elapsed / sDur) % total;
+      }
+
+      function startPlayback() {
+        initAudio();
+        if (state.isPlaying) return;
+        state.isPlaying = true;
+        const sDur = stepDurationSec(state.bpm);
+        const total = getLoopTotalSteps();
+        pausedStep = pausedStep % total;
+        loopStartAudioTime = audioCtx.currentTime - pausedStep * sDur;
+        lastScheduledStep = Math.floor(pausedStep) - 1;
+
+        if (schedulerTimer) clearInterval(schedulerTimer);
+        schedulerTimer = setInterval(runScheduler, 20);
+        updateTransportUI();
+        startPlayheadLoop();
+      }
+
+      function stopPlayback() {
+        if (state.isPlaying && audioCtx) {
+          pausedStep = getCurrentGlobalStep();
+        }
+        state.isPlaying = false;
+        state.isRecording = false;
+        if (schedulerTimer) {
+          clearInterval(schedulerTimer);
+          schedulerTimer = null;
+        }
+        if (playheadRaf) {
+          cancelAnimationFrame(playheadRaf);
+          playheadRaf = null;
+        }
+        updateTransportUI();
+      }
+
+      function rewindToStart() {
+        pausedStep = 0;
+        if (state.chainMode && state.activeSection !== 'A') {
+          state.activeSection = 'A';
+          renderSectionTabsUI();
+          renderRuler();
+          renderTimelineNotes();
+        }
+        if (state.isPlaying && audioCtx) {
+          loopStartAudioTime = audioCtx.currentTime;
+          lastScheduledStep = -1;
+        }
+        updatePlayheadPosition(0);
+      }
+
+      function jumpToLocalStep(localStep) {
+        const clampedLocal = Math.max(0, Math.min(STEPS_PER_SECTION - 0.01, localStep));
+        const globalTarget = (state.chainMode && state.activeSection === 'B')
+          ? STEPS_PER_SECTION + clampedLocal
+          : clampedLocal;
+        pausedStep = globalTarget;
+        if (state.isPlaying && audioCtx) {
+          loopStartAudioTime = audioCtx.currentTime - globalTarget * stepDurationSec(state.bpm);
+          lastScheduledStep = Math.floor(globalTarget) - 1;
+        }
+        updatePlayheadPosition(globalTarget);
+      }
+
+      function runScheduler() {
+        if (!state.isPlaying || !audioCtx) return;
+        const total = getLoopTotalSteps();
+        const sDur = stepDurationSec(state.bpm);
+        const loopDur = total * sDur;
+        const now = audioCtx.currentTime;
+        const lookAhead = 0.09;
+
+        const currentAbsStep = Math.floor((now - loopStartAudioTime) / sDur);
+        const targetAbsStep = Math.floor((now + lookAhead - loopStartAudioTime) / sDur);
+
+        if (now - loopStartAudioTime > loopDur * 4) {
+          loopStartAudioTime += loopDur * 4;
+          lastScheduledStep -= total * 4;
+        }
+
+        const startStep = Math.max(lastScheduledStep + 1, currentAbsStep);
+        for (let absStep = startStep; absStep <= targetAbsStep; absStep++) {
+          const globalStep = ((absStep % total) + total) % total;
+          const stepTime = loopStartAudioTime + absStep * sDur;
+
+          // Determine which section owns this step
+          const secKey = state.chainMode
+            ? (globalStep < STEPS_PER_SECTION ? 'A' : 'B')
+            : state.activeSection;
+          const localStep = globalStep % STEPS_PER_SECTION;
+
+          if (state.metronome && localStep % 4 === 0) {
+            playMetronomeClick(audioCtx, masterGain, stepTime, localStep % 16 === 0);
+          }
+
+          const notesArr = state.sections[secKey];
+          for (let i = 0; i < notesArr.length; i++) {
+            const ev = notesArr[i];
+            if (!isTrackAudible(ev.track)) continue;
+            if (ev.startStep >= localStep && ev.startStep < localStep + 1) {
+              if (ev._justRecordedAt && (now - ev._justRecordedAt) < 0.25) continue;
+              const subOffset = (ev.startStep - localStep) * sDur;
+              playScheduledEvent(audioCtx, masterGain, liveNoiseBuffer, ev, stepTime + subOffset, state.bpm, state.styleId);
+            }
+          }
+          lastScheduledStep = absStep;
+        }
+      }
+
+      function updatePlayheadPosition(globalStep) {
+        // In chain mode, auto-follow the visual view between A (0..63) and B (64..127)
+        if (state.chainMode && state.isPlaying) {
+          const expectedSec = globalStep < STEPS_PER_SECTION ? 'A' : 'B';
+          if (state.activeSection !== expectedSec) {
+            state.activeSection = expectedSec;
+            renderSectionTabsUI();
+            renderRuler();
+            renderTimelineNotes();
+          }
+        }
+
+        const localStep = globalStep % STEPS_PER_SECTION;
+        const pct = (localStep / STEPS_PER_SECTION) * 100;
+        const ph = document.getElementById('playhead');
+        if (ph) {
+          ph.style.left = pct + '%';
+          ph.style.backgroundColor = state.isRecording ? '#ef4444' : '#22d3ee';
+        }
+
+        const barOffset = (state.activeSection === 'B') ? 4 : 0;
+        const bar = barOffset + Math.floor(localStep / 16) + 1;
+        const beat = Math.floor((localStep % 16) / 4) + 1;
+        const readout = document.getElementById('barReadout');
+        if (readout) readout.textContent = bar + '.' + beat;
+      }
+
+      function startPlayheadLoop() {
+        if (playheadRaf) cancelAnimationFrame(playheadRaf);
+        function tick() {
+          if (!state.isPlaying) return;
+          updatePlayheadPosition(getCurrentGlobalStep());
+          playheadRaf = requestAnimationFrame(tick);
+        }
+        tick();
+      }
+
+      // ============================================================
+      // 5. UNDO / CLEAR / LIVE PLAYING & RECORDING
+      // ============================================================
+      function pushUndoSnapshot(trackId, secKey) {
+        const sk = secKey || state.activeSection;
+        const snap = state.sections[sk].filter((n) => n.track === trackId).map((n) => ({ ...n }));
+        const stack = state.undoStacks[sk][trackId];
+        stack.push(snap);
+        if (stack.length > 25) stack.shift();
+      }
+
+      function undoTrack(trackId) {
+        const sk = state.activeSection;
+        const stack = state.undoStacks[sk][trackId];
+        if (!stack || stack.length === 0) {
+          showToast('该音轨没有可撤销的操作');
+          return;
+        }
+        const prevTrackNotes = stack.pop();
+        state.sections[sk] = state.sections[sk].filter((n) => n.track !== trackId).concat(prevTrackNotes);
+        renderTimelineNotes();
+        showToast('已撤销上一步');
+      }
+
+      function clearTrack(trackId) {
+        const sk = state.activeSection;
+        const hasNotes = state.sections[sk].some((n) => n.track === trackId);
+        if (!hasNotes) {
+          showToast('该音轨已经是空的');
+          return;
+        }
+        pushUndoSnapshot(trackId, sk);
+        state.sections[sk] = state.sections[sk].filter((n) => n.track !== trackId);
+        renderTimelineNotes();
+        showToast('已清空该音轨（可点撤销恢复）');
+      }
+
+      function handleInstrumentDown(keyIdx, token, boostShift) {
+        if (activeVoices.has(token)) return;
+        initAudio();
+
+        const trackId = state.selectedTrack;
+        const style = STYLES[state.styleId];
+        const vel = boostShift ? 1.0 : state.velocity;
+        const trackVol = state.trackSettings[trackId].volume;
+        const finalVel = vel * trackVol;
+        const now = audioCtx.currentTime;
+        const oct = state.octaveShift * 12;
+
+        let releaseFn = null;
+        if (trackId === 'drums') {
+          triggerDrum(audioCtx, masterGain, liveNoiseBuffer, now, keyIdx, state.styleId, finalVel);
+        } else if (trackId === 'bass') {
+          const m = (style.bassMidi[keyIdx] || 41) + oct;
+          releaseFn = triggerBass(audioCtx, masterGain, now, m, null, state.styleId, finalVel);
+        } else if (trackId === 'chords') {
+          const ch = style.chords[keyIdx] || style.chords[0];
+          releaseFn = triggerChord(audioCtx, masterGain, now, ch.notes.map((n) => n + oct), null, state.styleId, finalVel);
+        } else if (trackId === 'lead') {
+          const m = (style.leadMidi[keyIdx] || 65) + oct;
+          releaseFn = triggerLead(audioCtx, masterGain, now, m, null, state.styleId, finalVel);
+        }
+
+        setControllerVisualPressed(keyIdx, true);
+
+        let recNoteObj = null;
+        let recSection = state.activeSection;
+        if (state.isRecording && state.isPlaying) {
+          const gStep = getCurrentGlobalStep();
+          recSection = state.chainMode ? (gStep < STEPS_PER_SECTION ? 'A' : 'B') : state.activeSection;
+          const localRaw = gStep % STEPS_PER_SECTION;
+
+          pushUndoSnapshot(trackId, recSection);
+          const startStep = state.quantize
+            ? (Math.round(localRaw) % STEPS_PER_SECTION)
+            : Number((localRaw % STEPS_PER_SECTION).toFixed(2));
+
+          recNoteObj = {
+            id: nextNoteId++,
+            track: trackId,
+            keyIdx: keyIdx,
+            startStep: startStep,
+            durSteps: trackId === 'drums' ? 1 : (trackId === 'chords' ? 4 : 2),
+            velocity: vel,
+            octaveShift: trackId === 'drums' ? 0 : state.octaveShift,
+            _justRecordedAt: now,
+            _pressStartTime: now
+          };
+
+          state.sections[recSection] = state.sections[recSection].filter((n) =>
+            !(n.track === trackId && n.keyIdx === keyIdx && Math.abs(n.startStep - startStep) < 0.45)
+          );
+          state.sections[recSection].push(recNoteObj);
+          renderTimelineNotes();
+        }
+
+        activeVoices.set(token, { keyIdx, releaseFn, recNoteObj });
+      }
+
+      function handleInstrumentUp(token) {
+        const voice = activeVoices.get(token);
+        if (!voice) return;
+        activeVoices.delete(token);
+        setControllerVisualPressed(voice.keyIdx, false);
+
+        if (voice.releaseFn && audioCtx) {
+          voice.releaseFn(audioCtx.currentTime);
+        }
+
+        if (voice.recNoteObj && voice.recNoteObj.track !== 'drums' && audioCtx) {
+          const heldSec = Math.max(0.05, audioCtx.currentTime - voice.recNoteObj._pressStartTime);
+          let heldSteps = heldSec / stepDurationSec(state.bpm);
+          heldSteps = state.quantize ? Math.max(1, Math.round(heldSteps)) : Math.max(0.75, Number(heldSteps.toFixed(2)));
+          const maxDur = Math.max(1, STEPS_PER_SECTION - voice.recNoteObj.startStep);
+          voice.recNoteObj.durSteps = Math.min(maxDur, Math.min(16, heldSteps));
+          renderTimelineNotes();
+        }
+      }
+
+      function setControllerVisualPressed(keyIdx, pressed) {
+        const el = document.querySelector('#controllerSurface [data-key-idx="' + keyIdx + '"]');
+        if (el) el.classList.toggle('is-pressed', pressed);
+      }
+
+      // ============================================================
+      // 6. MOUSE GRID DRAWING, DRAG-MOVE & DRAG-RESIZE
+      // ============================================================
+      let activeDrag = null; // { mode: 'resize'|'move', noteObj, laneEl, startX, startY, origStartStep, origDurSteps, origKeyIdx, rows, trackId }
+
+      function clientCoordsToCell(laneEl, clientX, clientY, trackId) {
+        const rect = laneEl.getBoundingClientRect();
+        const relX = Math.max(0, Math.min(rect.width - 1, clientX - rect.left));
+        const relY = Math.max(0, Math.min(rect.height - 1, clientY - rect.top));
+        const rows = trackId === 'drums' ? 6 : 8;
+        const step = Math.floor((relX / rect.width) * STEPS_PER_SECTION);
+        const rowIdx = Math.floor((relY / rect.height) * rows);
+        const keyIdx = trackId === 'drums' ? rowIdx : (rows - 1 - rowIdx);
+        return {
+          step: Math.max(0, Math.min(STEPS_PER_SECTION - 1, step)),
+          keyIdx: Math.max(0, Math.min(rows - 1, keyIdx)),
+          rowIdx: Math.max(0, Math.min(rows - 1, rowIdx)),
+          rows
+        };
+      }
+
+      function handleLanePointerDown(e, trackId, laneEl) {
+        if (e.button === 2) return; // Right-click handled by contextmenu
+        if (e.target.closest('.note-block')) return;
+
+        // First select this track if not already selected
+        if (state.selectedTrack !== trackId) {
+          selectTrack(trackId);
+        }
+
+        if (state.editTool === 'erase') return;
+
+        const cell = clientCoordsToCell(laneEl, e.clientX, e.clientY, trackId);
+        pushUndoSnapshot(trackId);
+
+        const defaultDur = trackId === 'drums' ? 1 : (trackId === 'chords' ? 4 : 2);
+        const maxDur = STEPS_PER_SECTION - cell.step;
+        const newNote = {
+          id: nextNoteId++,
+          track: trackId,
+          keyIdx: cell.keyIdx,
+          startStep: cell.step,
+          durSteps: Math.min(defaultDur, maxDur),
+          velocity: state.velocity,
+          octaveShift: trackId === 'drums' ? 0 : state.octaveShift
+        };
+
+        // Remove overlapping exact same startStep & keyIdx
+        const notes = getCurrentNotes().filter((n) =>
+          !(n.track === trackId && n.keyIdx === cell.keyIdx && Math.abs(n.startStep - cell.step) < 0.5)
+        );
+        notes.push(newNote);
+        setCurrentNotes(notes);
+        previewNoteShort(trackId, cell.keyIdx);
+        renderTimelineNotes();
+
+        // Allow immediate drag-to-stretch length right after clicking to draw!
+        if (trackId !== 'drums') {
+          activeDrag = {
+            mode: 'resize',
+            noteObj: newNote,
+            laneEl: laneEl,
+            startX: e.clientX,
+            origDurSteps: newNote.durSteps,
+            rows: cell.rows,
+            trackId: trackId
+          };
+        }
+      }
+
+      function handleLanePointerMove(e, trackId, laneEl) {
+        if (activeDrag) return;
+        const ghost = laneEl.querySelector('.hover-ghost');
+        if (!ghost) return;
+
+        if (state.editTool === 'erase' || e.target.closest('.note-block')) {
+          ghost.style.display = 'none';
+          return;
+        }
+
+        const cell = clientCoordsToCell(laneEl, e.clientX, e.clientY, trackId);
+        const dur = trackId === 'drums' ? 1 : (trackId === 'chords' ? 4 : 2);
+        const clampedDur = Math.min(dur, STEPS_PER_SECTION - cell.step);
+
+        ghost.style.display = 'block';
+        ghost.style.left = ((cell.step / STEPS_PER_SECTION) * 100) + '%';
+        ghost.style.width = ((clampedDur / STEPS_PER_SECTION) * 100) + '%';
+        ghost.style.top = ((cell.rowIdx / cell.rows) * 100) + '%';
+        ghost.style.height = (100 / cell.rows) + '%';
+      }
+
+      function handleGlobalPointerMove(e) {
+        if (!activeDrag) return;
+        const rect = activeDrag.laneEl.getBoundingClientRect();
+        const stepWidthPx = rect.width / STEPS_PER_SECTION;
+        const deltaSteps = Math.round((e.clientX - activeDrag.startX) / stepWidthPx);
+
+        if (activeDrag.mode === 'resize') {
+          const maxDur = STEPS_PER_SECTION - activeDrag.noteObj.startStep;
+          const nextDur = Math.max(1, Math.min(maxDur, activeDrag.origDurSteps + deltaSteps));
+          if (nextDur !== activeDrag.noteObj.durSteps) {
+            activeDrag.noteObj.durSteps = nextDur;
+            renderTimelineNotes();
+          }
+        } else if (activeDrag.mode === 'move') {
+          const maxStart = STEPS_PER_SECTION - activeDrag.noteObj.durSteps;
+          const nextStart = Math.max(0, Math.min(maxStart, activeDrag.origStartStep + deltaSteps));
+          const cell = clientCoordsToCell(activeDrag.laneEl, e.clientX, e.clientY, activeDrag.trackId);
+          const changed = nextStart !== activeDrag.noteObj.startStep || cell.keyIdx !== activeDrag.noteObj.keyIdx;
+          if (changed) {
+            const pitchChanged = cell.keyIdx !== activeDrag.noteObj.keyIdx;
+            activeDrag.noteObj.startStep = nextStart;
+            activeDrag.noteObj.keyIdx = cell.keyIdx;
+            if (pitchChanged) previewNoteShort(activeDrag.trackId, cell.keyIdx);
+            renderTimelineNotes();
+          }
+        }
+      }
+
+      function handleGlobalPointerUp() {
+        activeDrag = null;
+      }
+
+      // ============================================================
+      // 7. DEMO A/B PATTERN & OFFLINE WAV EXPORT
+      // ============================================================
+      function loadDemoPattern() {
+        ['A', 'B'].forEach((sk) => {
+          ['drums', 'bass', 'chords', 'lead'].forEach((t) => pushUndoSnapshot(t, sk));
+          state.sections[sk] = [];
+        });
+
+        const add = (sec, track, keyIdx, startStep, durSteps, vel) => {
+          state.sections[sec].push({
+            id: nextNoteId++,
+            track,
+            keyIdx,
+            startStep,
+            durSteps,
+            velocity: vel || 0.85,
+            octaveShift: 0
+          });
+        };
+
+        // ---- SECTION A: Chill Verse (Bars 1-4) ----
+        for (let bar = 0; bar < 4; bar++) {
+          const b = bar * 16;
+          add('A', 'drums', 0, b + 0, 1, 0.95);
+          add('A', 'drums', 0, b + 10, 1, 0.9);
+          add('A', 'drums', 1, b + 4, 1, 0.86);
+          add('A', 'drums', 2, b + 12, 1, 0.84);
+          for (let s = 0; s < 16; s += 2) {
+            add('A', 'drums', 3, b + s, 1, s % 4 === 0 ? 0.72 : 0.48);
+          }
+        }
+        add('A', 'chords', 0, 0, 14, 0.82);
+        add('A', 'chords', 5, 16, 14, 0.82);
+        add('A', 'chords', 3, 32, 14, 0.82);
+        add('A', 'chords', 7, 48, 12, 0.82);
+
+        add('A', 'bass', 0, 0, 6, 0.88);
+        add('A', 'bass', 0, 10, 4, 0.82);
+        add('A', 'bass', 5, 16, 6, 0.88);
+        add('A', 'bass', 3, 32, 6, 0.88);
+        add('A', 'bass', 4, 48, 8, 0.88);
+
+        // ---- SECTION B: Fuller Hook with Lead Melody (Bars 5-8) ----
+        for (let bar = 0; bar < 4; bar++) {
+          const b = bar * 16;
+          add('B', 'drums', 0, b + 0, 1, 0.98);
+          add('B', 'drums', 0, b + 7, 1, 0.84);
+          add('B', 'drums', 0, b + 10, 1, 0.94);
+          add('B', 'drums', 1, b + 4, 1, 0.92);
+          add('B', 'drums', 2, b + 12, 1, 0.9);
+          for (let s = 0; s < 16; s += 2) {
+            add('B', 'drums', 3, b + s, 1, 0.78);
+          }
+          add('B', 'drums', 3, b + 15, 1, 0.65);
+          if (bar % 2 === 1) add('B', 'drums', 4, b + 14, 1, 0.76);
+        }
+        add('B', 'chords', 0, 0, 14, 0.86);
+        add('B', 'chords', 2, 16, 14, 0.86);
+        add('B', 'chords', 5, 32, 14, 0.86);
+        add('B', 'chords', 7, 48, 14, 0.86);
+
+        add('B', 'bass', 0, 0, 6, 0.92);
+        add('B', 'bass', 0, 7, 3, 0.84);
+        add('B', 'bass', 0, 10, 4, 0.9);
+        add('B', 'bass', 2, 16, 6, 0.92);
+        add('B', 'bass', 2, 26, 4, 0.88);
+        add('B', 'bass', 5, 32, 6, 0.92);
+        add('B', 'bass', 5, 42, 4, 0.88);
+        add('B', 'bass', 4, 48, 10, 0.92);
+
+        // Catchy R&B top-line Lead in Hook
+        add('B', 'lead', 4, 0, 4, 0.82);
+        add('B', 'lead', 6, 4, 2, 0.78);
+        add('B', 'lead', 7, 6, 4, 0.86);
+        add('B', 'lead', 4, 12, 4, 0.8);
+        add('B', 'lead', 3, 16, 6, 0.82);
+        add('B', 'lead', 2, 24, 4, 0.78);
+        add('B', 'lead', 4, 32, 4, 0.85);
+        add('B', 'lead', 5, 36, 4, 0.82);
+        add('B', 'lead', 4, 42, 4, 0.8);
+        add('B', 'lead', 2, 48, 8, 0.84);
+
+        renderTimelineNotes();
+        showToast('已填入 A段(主歌) + B段(副歌) 共 8 小节示例，可点“A+B 8小节串联”试听');
+      }
+
+      async function exportWavOffline() {
+        const hasA = state.sections.A.length > 0;
+        const hasB = state.sections.B.length > 0;
+        if (!hasA && !hasB) {
+          showToast('音轨还是空的，先画几个音符或填入示例吧');
+          return;
+        }
+
+        const btn = document.getElementById('exportBtn');
+        btn.disabled = true;
+        btn.textContent = '渲染中...';
+
+        try {
+          const sampleRate = 44100;
+          const sDur = stepDurationSec(state.bpm);
+          const oneSecLen = STEPS_PER_SECTION * sDur;
+
+          // If chainMode is ON or both A & B have notes, export full 8-bar (A -> B), else 2x of active 4-bar section
+          const exportChain = state.chainMode || (hasA && hasB);
+          const totalBars = 8;
+          const totalAudioSec = oneSecLen * 2 + 0.9;
+
+          const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          const offCtx = new OfflineCtx(2, Math.ceil(sampleRate * totalAudioSec), sampleRate);
+
+          const offMaster = offCtx.createGain();
+          offMaster.gain.value = 0.88;
+          const offComp = offCtx.createDynamicsCompressor();
+          offComp.threshold.value = -12;
+          offComp.ratio.value = 4;
+          offMaster.connect(offComp);
+          offComp.connect(offCtx.destination);
+          const offNoise = createNoiseBuffer(offCtx);
+
+          const sequence = exportChain ? ['A', 'B'] : [state.activeSection, state.activeSection];
+          sequence.forEach((secKey, idx) => {
+            const offset = idx * oneSecLen + 0.05;
+            state.sections[secKey].forEach((ev) => {
+              if (!isTrackAudible(ev.track)) return;
+              playScheduledEvent(offCtx, offMaster, offNoise, ev, offset + ev.startStep * sDur, state.bpm, state.styleId);
+            });
+          });
+
+          const rendered = await offCtx.startRendering();
+          const wavBlob = audioBufferToWavBlob(rendered);
+
+          if (state.lastExportUrl) URL.revokeObjectURL(state.lastExportUrl);
+          state.lastExportUrl = URL.createObjectURL(wavBlob);
+
+          const audioEl = document.getElementById('exportAudio');
+          const dl = document.getElementById('exportDownloadLink');
+          const sub = document.getElementById('exportSub');
+
+          audioEl.src = state.lastExportUrl;
+          dl.href = state.lastExportUrl;
+          dl.download = 'vibepad-' + state.styleId + '-' + (exportChain ? '8bar-AB' : '4bar-' + state.activeSection) + '-' + state.bpm + 'bpm.wav';
+          sub.textContent = (exportChain ? 'A段 + B段 完整 8 小节' : state.activeSection + '段 2 遍循环（8 小节）') + ' · ' + (oneSecLen * 2).toFixed(1) + ' 秒 · ' + (wavBlob.size / 1024 / 1024).toFixed(2) + ' MB';
+
+          document.getElementById('exportModal').classList.remove('hidden');
+        } catch (err) {
+          showToast('导出失败，请重试');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18v12.17l3.59-3.58L17 12l-5 5-5-5 1.41-1.41L11 14.17V2h2z"/></svg><span>导出 WAV</span>';
+        }
+      }
+
+      function audioBufferToWavBlob(buffer) {
+        const left = buffer.getChannelData(0);
+        const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+        const len = left.length;
+        const outBuf = new ArrayBuffer(44 + len * 4);
+        const view = new DataView(outBuf);
+        const writeStr = (off, str) => {
+          for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+        };
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + len * 4, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 2, true);
+        view.setUint32(24, buffer.sampleRate, true);
+        view.setUint32(28, buffer.sampleRate * 4, true);
+        view.setUint16(32, 4, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, len * 4, true);
+
+        let offset = 44;
+        for (let i = 0; i < len; i++) {
+          const l = Math.max(-1, Math.min(1, left[i]));
+          const r = Math.max(-1, Math.min(1, right[i]));
+          view.setInt16(offset, l < 0 ? l * 0x8000 : l * 0x7FFF, true);
+          offset += 2;
+          view.setInt16(offset, r < 0 ? r * 0x8000 : r * 0x7FFF, true);
+          offset += 2;
+        }
+        return new Blob([view], { type: 'audio/wav' });
+      }
+
+      // ============================================================
+      // 8. UI RENDERING
+      // ============================================================
+      function renderRuler() {
+        const ruler = document.getElementById('timelineRuler');
+        const startBar = state.activeSection === 'B' ? 5 : 1;
+        ruler.innerHTML = '';
+        for (let i = 0; i < 4; i++) {
+          const div = document.createElement('div');
+          div.className = (i < 3 ? 'border-r border-white/10 ' : '') + 'px-2 flex items-center justify-between';
+          div.innerHTML =
+            '<span class="font-bold text-gray-200">' + (startBar + i) + '</span>' +
+            '<span class="text-gray-600">.2</span>' +
+            '<span class="text-gray-600">.3</span>' +
+            '<span class="text-gray-600">.4</span>';
+          ruler.appendChild(div);
+        }
+      }
+
+      function renderSectionTabsUI() {
+        document.querySelectorAll('#sectionTabs .sec-btn').forEach((btn) => {
+          const active = btn.dataset.section === state.activeSection;
+          btn.classList.toggle('bg-purple-500', active);
+          btn.classList.toggle('text-black', active);
+          btn.classList.toggle('text-gray-400', !active);
+        });
+
+        const chainBtn = document.getElementById('chainBtn');
+        const chainDot = document.getElementById('chainDot');
+        chainBtn.classList.toggle('bg-cyan-500/20', state.chainMode);
+        chainBtn.classList.toggle('border-cyan-400/60', state.chainMode);
+        chainBtn.classList.toggle('text-cyan-200', state.chainMode);
+        chainBtn.classList.toggle('bg-white/5', !state.chainMode);
+        chainBtn.classList.toggle('text-gray-300', !state.chainMode);
+        chainDot.classList.toggle('bg-cyan-400', state.chainMode);
+        chainDot.classList.toggle('bg-gray-500', !state.chainMode);
+      }
+
+      function renderToolButtonsUI() {
+        document.querySelectorAll('#toolButtons .tool-btn').forEach((btn) => {
+          const active = btn.dataset.tool === state.editTool;
+          btn.classList.toggle('bg-white/15', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('text-gray-400', !active);
+        });
+      }
+
+      function getLaneRowLabels(trackId) {
+        const style = STYLES[state.styleId];
+        if (trackId === 'drums') return DRUM_PADS.map((p) => p.name);
+        if (trackId === 'chords') return style.chords.map((c) => c.tag).reverse();
+        return style.scaleNames.slice().reverse();
+      }
+
+      function renderTrackRows() {
+        const container = document.getElementById('tracksContainer');
+        const playheadEl = document.getElementById('playhead').parentElement;
+        container.innerHTML = '';
+
+        TRACKS.forEach((tr) => {
+          const ts = state.trackSettings[tr.id];
+          const isSelected = state.selectedTrack === tr.id;
+          const rows = tr.id === 'drums' ? 6 : 8;
+
+          const row = document.createElement('div');
+          // Selected track automatically expands taller so mouse grid drawing is effortless!
+          row.className = 'track-row min-h-0 flex ' + (isSelected ? 'is-selected flex-[2.4]' : 'flex-1');
+
+          // Left Track Header
+          const header = document.createElement('div');
+          header.className = 'w-48 sm:w-60 shrink-0 border-r border-white/10 flex cursor-pointer relative overflow-hidden';
+          header.style.borderLeft = isSelected ? '3px solid ' + tr.color : '3px solid transparent';
+          header.addEventListener('click', (e) => {
+            if (e.target.closest('button') || e.target.closest('input')) return;
+            selectTrack(tr.id);
+          });
+
+          // Main controls side of header
+          const headerMain = document.createElement('div');
+          headerMain.className = 'flex-1 min-w-0 px-2.5 py-1.5 flex flex-col justify-between';
+          headerMain.innerHTML =
+            '<div class="flex items-center justify-between gap-1">' +
+              '<div class="min-w-0">' +
+                '<div class="text-xs font-bold text-white flex items-center gap-1.5 truncate">' +
+                  '<span class="w-2 h-2 rounded-full shrink-0" style="background:' + tr.color + ';"></span>' +
+                  '<span class="truncate">' + tr.name + '</span>' +
+                '</div>' +
+                '<div class="text-[10px] text-gray-500 truncate mt-0.5">' + tr.sub + '</div>' +
+              '</div>' +
+              '<div class="flex items-center gap-1 shrink-0">' +
+                '<button type="button" data-action="mute" title="静音" class="w-5 h-5 rounded text-[10px] font-bold border transition cursor-pointer ' + (ts.muted ? 'bg-amber-500 text-black border-amber-400' : 'bg-white/5 text-gray-400 border-white/10 hover:text-white') + '">M</button>' +
+                '<button type="button" data-action="solo" title="独奏" class="w-5 h-5 rounded text-[10px] font-bold border transition cursor-pointer ' + (ts.solo ? 'bg-cyan-400 text-black border-cyan-300' : 'bg-white/5 text-gray-400 border-white/10 hover:text-white') + '">S</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex items-center justify-between gap-1.5 mt-1">' +
+              '<input type="range" min="0" max="100" value="' + Math.round(ts.volume * 100) + '" class="track-vol flex-1 min-w-0" aria-label="' + tr.name + '音量" />' +
+              '<div class="flex items-center gap-1 shrink-0">' +
+                '<button type="button" data-action="undo" title="撤销该轨上一步" class="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-[10px] text-gray-400 hover:text-white cursor-pointer">撤销</button>' +
+                '<button type="button" data-action="clear" title="清空该轨" class="px-1.5 py-0.5 rounded bg-white/5 hover:bg-red-500/25 text-[10px] text-gray-400 hover:text-red-200 cursor-pointer">清空</button>' +
+              '</div>' +
+            '</div>';
+
+          headerMain.querySelector('[data-action="mute"]').addEventListener('click', () => { ts.muted = !ts.muted; renderTrackRows(); });
+          headerMain.querySelector('[data-action="solo"]').addEventListener('click', () => { ts.solo = !ts.solo; renderTrackRows(); });
+          headerMain.querySelector('[data-action="undo"]').addEventListener('click', () => undoTrack(tr.id));
+          headerMain.querySelector('[data-action="clear"]').addEventListener('click', () => clearTrack(tr.id));
+          headerMain.querySelector('input.track-vol').addEventListener('input', (e) => { ts.volume = Number(e.target.value) / 100; });
+
+          header.appendChild(headerMain);
+
+          // Pitch / Drum Mini-Ruler strip on the right edge of header when expanded!
+          if (isSelected) {
+            const labels = getLaneRowLabels(tr.id);
+            const strip = document.createElement('div');
+            strip.className = 'w-11 shrink-0 border-l border-white/10 bg-black/25 flex flex-col justify-between text-[9px] font-mono text-gray-400';
+            labels.forEach((lbl) => {
+              const cell = document.createElement('div');
+              cell.className = 'flex-1 flex items-center justify-center border-b border-white/[0.04] truncate px-0.5';
+              cell.textContent = lbl;
+              strip.appendChild(cell);
+            });
+            header.appendChild(strip);
+          }
+
+          // Right Timeline Lane (Interactive Grid!)
+          const lane = document.createElement('div');
+          lane.className = 'flex-1 timeline-grid relative overflow-hidden ' + (ts.muted ? 'opacity-35 ' : '') + (state.editTool === 'draw' ? 'cursor-crosshair' : 'cursor-pointer');
+          lane.dataset.lane = tr.id;
+
+          // Horizontal row guides
+          for (let r = 1; r < rows; r++) {
+            const g = document.createElement('div');
+            g.className = 'lane-guide';
+            g.style.top = ((r / rows) * 100) + '%';
+            lane.appendChild(g);
+          }
+
+          // Hover ghost cell
+          const ghost = document.createElement('div');
+          ghost.className = 'hover-ghost';
+          lane.appendChild(ghost);
+
+          // Notes layer container
+          const notesLayer = document.createElement('div');
+          notesLayer.className = 'notes-layer absolute inset-0';
+          lane.appendChild(notesLayer);
+
+          lane.addEventListener('pointerdown', (e) => handleLanePointerDown(e, tr.id, lane));
+          lane.addEventListener('pointermove', (e) => handleLanePointerMove(e, tr.id, lane));
+          lane.addEventListener('pointerleave', () => { ghost.style.display = 'none'; });
+          lane.addEventListener('contextmenu', (e) => e.preventDefault());
+
+          row.appendChild(header);
+          row.appendChild(lane);
+          container.appendChild(row);
+        });
+
+        container.appendChild(playheadEl);
+        renderTimelineNotes();
+      }
+
+      function renderTimelineNotes() {
+        const notes = getCurrentNotes();
+
+        TRACKS.forEach((tr) => {
+          const lane = document.querySelector('[data-lane="' + tr.id + '"]');
+          if (!lane) return;
+          const layer = lane.querySelector('.notes-layer');
+          if (!layer) return;
+          layer.innerHTML = '';
+
+          const trackNotes = notes.filter((n) => n.track === tr.id);
+          const rows = tr.id === 'drums' ? 6 : 8;
+
+          trackNotes.forEach((ev) => {
+            const block = document.createElement('div');
+            block.className = 'note-block';
+            const leftPct = (ev.startStep / STEPS_PER_SECTION) * 100;
+            const widthPct = Math.max(1.5, (Math.max(0.8, ev.durSteps) / STEPS_PER_SECTION) * 100);
+            const rowIdx = tr.id === 'drums' ? (ev.keyIdx % rows) : (rows - 1 - (ev.keyIdx % rows));
+
+            block.style.left = leftPct + '%';
+            block.style.width = widthPct + '%';
+            block.style.top = ((rowIdx / rows) * 100 + 0.8) + '%';
+            block.style.height = (100 / rows - 1.6) + '%';
+            block.style.backgroundColor = tr.color;
+            block.style.opacity = String(0.68 + (ev.velocity || 0.85) * 0.32);
+            block.title = tr.id === 'drums'
+              ? '拖动移动 · 右键或双击删除'
+              : '拖动移动 · 拖右边缘改长度 · 右键或双击删除';
+
+            // Delete helper
+            const removeNote = () => {
+              pushUndoSnapshot(ev.track);
+              setCurrentNotes(getCurrentNotes().filter((n) => n.id !== ev.id));
+              renderTimelineNotes();
+            };
+
+            block.addEventListener('contextmenu', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              removeNote();
+            });
+
+            block.addEventListener('dblclick', (e) => {
+              e.stopPropagation();
+              removeNote();
+            });
+
+            block.addEventListener('pointerdown', (e) => {
+              if (e.button === 2) return;
+              e.stopPropagation();
+              if (state.editTool === 'erase') {
+                removeNote();
+                return;
+              }
+              if (state.selectedTrack !== tr.id) selectTrack(tr.id);
+              pushUndoSnapshot(ev.track);
+
+              if (e.target.classList.contains('note-resize-handle')) {
+                activeDrag = {
+                  mode: 'resize',
+                  noteObj: ev,
+                  laneEl: lane,
+                  startX: e.clientX,
+                  origDurSteps: ev.durSteps,
+                  rows: rows,
+                  trackId: tr.id
+                };
+              } else {
+                activeDrag = {
+                  mode: 'move',
+                  noteObj: ev,
+                  laneEl: lane,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origStartStep: ev.startStep,
+                  origDurSteps: ev.durSteps,
+                  origKeyIdx: ev.keyIdx,
+                  rows: rows,
+                  trackId: tr.id
+                };
+              }
+            });
+
+            // Right-edge resize handle for melodic/chord/bass notes
+            if (tr.id !== 'drums') {
+              const handle = document.createElement('div');
+              handle.className = 'note-resize-handle';
+              block.appendChild(handle);
+            }
+
+            layer.appendChild(block);
+          });
+        });
+
+        document.getElementById('noteCountReadout').textContent =
+          'A: ' + state.sections.A.length + ' · B: ' + state.sections.B.length + ' 音符';
+      }
+
+      function renderController() {
+        const tr = TRACKS.find((t) => t.id === state.selectedTrack);
+        const style = STYLES[state.styleId];
+        const surface = document.getElementById('controllerSurface');
+        const dock = document.getElementById('controllerDock');
+
+        dock.style.setProperty('--track-color', tr.color);
+        dock.style.setProperty('--track-soft', tr.soft);
+        dock.style.setProperty('--track-glow', tr.glow);
+
+        document.getElementById('dockTrackDot').style.backgroundColor = tr.color;
+        document.getElementById('dockTitle').textContent = tr.name;
+        document.getElementById('octaveGroup').classList.toggle('hidden', tr.id === 'drums');
+
+        surface.innerHTML = '';
+
+        if (tr.id === 'drums') {
+          document.getElementById('dockHint').textContent = '按电脑键盘 A–H 敲鼓，或直接在上方展开的鼓组网格里点画';
+          DRUM_PADS.forEach((pad, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.keyIdx = String(idx);
+            btn.className = 'drum-pad flex-1 rounded-2xl p-2.5 flex flex-col items-center justify-between cursor-pointer';
+            btn.innerHTML =
+              '<span class="self-start text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-white/10 text-amber-300">' + pad.key + '</span>' +
+              '<div class="text-center">' +
+                '<div class="text-sm sm:text-base font-extrabold text-white">' + pad.name + '</div>' +
+                '<div class="text-[10px] text-gray-400 mt-0.5">' + pad.sub + '</div>' +
+              '</div>' +
+              '<div class="w-8 h-1 rounded-full bg-amber-500/40"></div>';
+
+            btn.addEventListener('pointerdown', (e) => {
+              e.preventDefault();
+              handleInstrumentDown(idx, 'ptr_' + idx, e.shiftKey);
+            });
+            btn.addEventListener('pointerup', () => handleInstrumentUp('ptr_' + idx));
+            btn.addEventListener('pointerleave', () => handleInstrumentUp('ptr_' + idx));
+            surface.appendChild(btn);
+          });
+        } else {
+          document.getElementById('dockHint').textContent = '按电脑键盘 A–K 弹奏（' + style.name + ' 调内锁定），或直接点画上方音轨格子';
+          for (let i = 0; i < 8; i++) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.keyIdx = String(i);
+            btn.className = 'midi-key flex-1 rounded-xl p-2 flex flex-col items-center justify-between cursor-pointer';
+
+            const secondaryTag = tr.id === 'chords' ? style.chords[i].tag : style.scaleNames[i];
+            const heightPct = 22 + i * 10;
+
+            btn.innerHTML =
+              '<div class="w-full flex items-center justify-between text-[10px] text-gray-500 font-mono">' +
+                '<span>' + (i + 1) + '</span>' +
+                '<span class="truncate">' + secondaryTag + '</span>' +
+              '</div>' +
+              '<div class="w-full flex-1 flex items-end justify-center py-1.5">' +
+                '<div class="w-3 rounded-full opacity-60" style="height:' + heightPct + '%; background:' + tr.color + ';"></div>' +
+              '</div>' +
+              '<div class="w-8 h-8 rounded-lg bg-black/40 border border-white/15 flex items-center justify-center font-mono text-sm font-extrabold text-white shadow-inner">' +
+                KEY_LABELS[i] +
+              '</div>';
+
+            btn.addEventListener('pointerdown', (e) => {
+              e.preventDefault();
+              handleInstrumentDown(i, 'ptr_' + i, e.shiftKey);
+            });
+            btn.addEventListener('pointerup', () => handleInstrumentUp('ptr_' + i));
+            btn.addEventListener('pointerleave', () => handleInstrumentUp('ptr_' + i));
+            surface.appendChild(btn);
+          }
+        }
+      }
+
+      function selectTrack(trackId) {
+        state.selectedTrack = trackId;
+        renderTrackRows();
+        renderController();
+      }
+
+      function switchSection(secKey) {
+        state.activeSection = secKey;
+        renderSectionTabsUI();
+        renderRuler();
+        renderTimelineNotes();
+        if (!state.isPlaying) {
+          pausedStep = state.chainMode && secKey === 'B' ? STEPS_PER_SECTION : 0;
+          updatePlayheadPosition(pausedStep);
+        }
+      }
+
+      function updateTransportUI() {
+        const playBtn = document.getElementById('playBtn');
+        const playIcon = document.getElementById('playIcon');
+        const stopIcon = document.getElementById('stopIcon');
+        const recBtn = document.getElementById('recBtn');
+        const recDot = document.getElementById('recDot');
+
+        if (state.isPlaying) {
+          playIcon.classList.add('hidden');
+          stopIcon.classList.remove('hidden');
+          playBtn.classList.add('bg-emerald-500', 'text-black');
+          playBtn.classList.remove('bg-emerald-500/20', 'text-emerald-300');
+        } else {
+          playIcon.classList.remove('hidden');
+          stopIcon.classList.add('hidden');
+          playBtn.classList.remove('bg-emerald-500', 'text-black');
+          playBtn.classList.add('bg-emerald-500/20', 'text-emerald-300');
+        }
+
+        if (state.isRecording) {
+          recBtn.classList.add('bg-red-500', 'border-red-400');
+          recBtn.classList.remove('bg-red-500/15');
+          recDot.classList.add('bg-white', 'is-recording-pulse');
+          recDot.classList.remove('bg-red-500');
+        } else {
+          recBtn.classList.remove('bg-red-500', 'border-red-400');
+          recBtn.classList.add('bg-red-500/15');
+          recDot.classList.remove('bg-white', 'is-recording-pulse');
+          recDot.classList.add('bg-red-500');
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('opacity-0');
+        el.classList.add('opacity-100');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.remove('opacity-100');
+          el.classList.add('opacity-0');
+        }, 2500);
+      }
+
+      // ============================================================
+      // 9. INIT & LISTENERS
+      // ============================================================
+      function init() {
+        renderRuler();
+        renderSectionTabsUI();
+        renderToolButtonsUI();
+        renderTrackRows();
+        renderController();
+        loadDemoPattern();
+        updateTransportUI();
+
+        // Global pointer listeners for drag-move & drag-resize
+        window.addEventListener('pointermove', handleGlobalPointerMove);
+        window.addEventListener('pointerup', handleGlobalPointerUp);
+
+        // Style select
+        document.getElementById('styleSelect').addEventListener('change', (e) => {
+          state.styleId = e.target.value;
+          state.bpm = STYLES[state.styleId].defaultBpm;
+          document.getElementById('bpmReadout').textContent = state.bpm;
+          renderTrackRows();
+          renderController();
+          showToast('已切换风格音色：' + STYLES[state.styleId].name);
+        });
+
+        // Section tabs (A / B)
+        document.querySelectorAll('#sectionTabs .sec-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchSection(btn.dataset.section));
+        });
+
+        // A+B 8-Bar Chain toggle
+        document.getElementById('chainBtn').addEventListener('click', () => {
+          state.chainMode = !state.chainMode;
+          renderSectionTabsUI();
+          if (state.isPlaying) {
+            rewindToStart();
+          }
+          showToast(state.chainMode ? '已开启 A+B 8 小节串联播放' : '已切换为当前 4 小节单段循环');
+        });
+
+        // Copy A -> B
+        document.getElementById('copySectionBtn').addEventListener('click', () => {
+          ['drums', 'bass', 'chords', 'lead'].forEach((t) => pushUndoSnapshot(t, 'B'));
+          state.sections.B = state.sections.A.map((n) => ({ ...n, id: nextNoteId++ }));
+          switchSection('B');
+          showToast('已把 A段 复制到 B段，现在可直接微调副歌');
+        });
+
+        // Edit Tool toggle (Draw / Erase)
+        document.querySelectorAll('#toolButtons .tool-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.editTool = btn.dataset.tool;
+            renderToolButtonsUI();
+            renderTrackRows();
+          });
+        });
+
+        // Transport
+        document.getElementById('playBtn').addEventListener('click', () => {
+          state.isPlaying ? stopPlayback() : startPlayback();
+        });
+        document.getElementById('rewindBtn').addEventListener('click', rewindToStart);
+        document.getElementById('recBtn').addEventListener('click', () => {
+          initAudio();
+          state.isRecording = !state.isRecording;
+          if (state.isRecording && !state.isPlaying) startPlayback();
+          updateTransportUI();
+          showToast(state.isRecording ? '循环叠录已开启：敲键盘实时写入当前音轨' : '已退出录制（继续播放）');
+        });
+
+        // BPM
+        const changeBpm = (delta) => {
+          state.bpm = Math.max(60, Math.min(165, state.bpm + delta));
+          document.getElementById('bpmReadout').textContent = state.bpm;
+        };
+        document.getElementById('bpmDownBtn').addEventListener('click', () => changeBpm(-2));
+        document.getElementById('bpmUpBtn').addEventListener('click', () => changeBpm(2));
+
+        // Metronome
+        const metroBtn = document.getElementById('metroBtn');
+        metroBtn.addEventListener('click', () => {
+          state.metronome = !state.metronome;
+          metroBtn.classList.toggle('bg-amber-500/25', state.metronome);
+          metroBtn.classList.toggle('border-amber-400/60', state.metronome);
+          metroBtn.classList.toggle('text-amber-200', state.metronome);
+          metroBtn.classList.toggle('bg-white/5', !state.metronome);
+          metroBtn.classList.toggle('text-gray-400', !state.metronome);
+        });
+
+        // Quantize
+        const quantBtn = document.getElementById('quantizeBtn');
+        quantBtn.addEventListener('click', () => {
+          state.quantize = !state.quantize;
+          quantBtn.textContent = state.quantize ? '对齐:开' : '对齐:关';
+          quantBtn.classList.toggle('bg-cyan-500/20', state.quantize);
+          quantBtn.classList.toggle('border-cyan-400/50', state.quantize);
+          quantBtn.classList.toggle('text-cyan-200', state.quantize);
+          quantBtn.classList.toggle('bg-white/5', !state.quantize);
+          quantBtn.classList.toggle('border-white/10', !state.quantize);
+          quantBtn.classList.toggle('text-gray-400', !state.quantize);
+        });
+
+        // Ruler seek
+        document.getElementById('timelineRuler').addEventListener('click', (e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          jumpToLocalStep(Math.floor(ratio * STEPS_PER_SECTION));
+        });
+
+        // Octave shift
+        document.getElementById('octDownBtn').addEventListener('click', () => {
+          state.octaveShift = Math.max(-1, state.octaveShift - 1);
+          document.getElementById('octReadout').textContent = state.octaveShift > 0 ? '+' + state.octaveShift : String(state.octaveShift);
+        });
+        document.getElementById('octUpBtn').addEventListener('click', () => {
+          state.octaveShift = Math.min(1, state.octaveShift + 1);
+          document.getElementById('octReadout').textContent = state.octaveShift > 0 ? '+' + state.octaveShift : String(state.octaveShift);
+        });
+
+        // Velocity buttons
+        document.querySelectorAll('#velButtons .vel-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.velocity = Number(btn.dataset.vel);
+            document.querySelectorAll('#velButtons .vel-btn').forEach((b) => {
+              const active = b === btn;
+              b.classList.toggle('bg-white/15', active);
+              b.classList.toggle('text-white', active);
+              b.classList.toggle('font-semibold', active);
+              b.classList.toggle('text-gray-400', !active);
+            });
+          });
+        });
+
+        // Demo, Clear Section, Export
+        document.getElementById('demoBtn').addEventListener('click', loadDemoPattern);
+        document.getElementById('clearAllBtn').addEventListener('click', () => {
+          ['drums', 'bass', 'chords', 'lead'].forEach((t) => pushUndoSnapshot(t));
+          setCurrentNotes([]);
+          renderTimelineNotes();
+          showToast('已清空当前 ' + state.activeSection + '段 的全部音轨');
+        });
+        document.getElementById('exportBtn').addEventListener('click', exportWavOffline);
+
+        const closeModal = () => document.getElementById('exportModal').classList.add('hidden');
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.getElementById('closeModalBtn2').addEventListener('click', closeModal);
+
+        // Keyboard Shortcuts
+        const keyMapPitched = { a: 0, s: 1, d: 2, f: 3, g: 4, h: 5, j: 6, k: 7 };
+        const keyMapDrums = { a: 0, z: 0, s: 1, x: 1, d: 2, c: 2, f: 3, v: 3, g: 4, b: 4, h: 5, n: 5 };
+
+        window.addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+          const k = e.key.toLowerCase();
+
+          if (e.code === 'Space') {
+            e.preventDefault();
+            state.isPlaying ? stopPlayback() : startPlayback();
+            return;
+          }
+          if (e.code === 'Tab') {
+            e.preventDefault();
+            const cur = TRACKS.findIndex((t) => t.id === state.selectedTrack);
+            selectTrack(TRACKS[(cur + 1) % TRACKS.length].id);
+            return;
+          }
+          if (k === 'r') { e.preventDefault(); document.getElementById('recBtn').click(); return; }
+          if (k === 'm') { e.preventDefault(); metroBtn.click(); return; }
+          if (k === 'q') { e.preventDefault(); quantBtn.click(); return; }
+          if (k === 'b' && state.selectedTrack !== 'drums') {
+            e.preventDefault();
+            state.editTool = state.editTool === 'draw' ? 'erase' : 'draw';
+            renderToolButtonsUI();
+            renderTrackRows();
+            return;
+          }
+          if (e.code === 'Home') { e.preventDefault(); rewindToStart(); return; }
+
+          if (e.repeat) return;
+
+          const idx = state.selectedTrack === 'drums' ? keyMapDrums[k] : keyMapPitched[k];
+          if (typeof idx === 'number') {
+            e.preventDefault();
+            handleInstrumentDown(idx, 'kb_' + k, e.shiftKey);
+          }
+        });
+
+        window.addEventListener('keyup', (e) => {
+          handleInstrumentUp('kb_' + e.key.toLowerCase());
+        });
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
